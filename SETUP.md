@@ -6,6 +6,7 @@ Stack: React + Vite, Tailwind CSS v4, Supabase.
 BoyColdCafe/
   frontend/   React app (Vite + Tailwind)
   backend/    Supabase CLI project (database migrations)
+  mobile/     Expo app (React Native)
 ```
 
 ## 1. Requirements
@@ -238,8 +239,160 @@ git commit -m "Set up React, Tailwind, and Supabase"
 git push -u origin main
 ```
 
+## 9. Mobile app (Expo)
+
+The mobile app lives in `mobile/` and uses the same Supabase project. From the repository root:
+
+```powershell
+npx create-expo-app@latest mobile --template blank
+```
+
+```powershell
+cd mobile
+```
+
+```powershell
+npx expo install @supabase/supabase-js react-native-url-polyfill @react-native-async-storage/async-storage
+```
+
+Create `mobile/.env.local` (ignored by Git):
+
+```
+EXPO_PUBLIC_SUPABASE_URL=your-project-url
+EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY=your-publishable-key
+```
+
+> **Warning:** Every `EXPO_PUBLIC_` variable is readable inside the app. Never put a secret key or `service_role` key there.
+
+The Supabase client is in `mobile/lib/supabase.js`, and `mobile/App.js` lists the menu items.
+
+After a fresh clone, run `npm install` and create `.env.local` first. To run the app, see step 10.
+
+Tailwind classes do not work in React Native without an extra library such as NativeWind, so this screen uses `StyleSheet`.
+
+## 10. Offline first with PowerSync
+
+Both apps read and write a SQLite database on the device. PowerSync downloads changes from Supabase and uploads local changes when the device is online. This step replaces the direct Supabase queries from steps 7 and 9.
+
+### 10.1 Packages (already installed in this repository)
+
+In `frontend`:
+
+```powershell
+npm install @powersync/web @powersync/react
+```
+
+```powershell
+npm install -D vite-plugin-pwa
+```
+
+In `mobile`:
+
+```powershell
+npx expo install @powersync/react-native @powersync/react @op-engineering/op-sqlite@^18 @react-native-async-storage/async-storage expo-dev-client
+```
+
+### 10.2 Database
+
+The migration `*_powersync_publication.sql` creates the `powersync` publication. Apply it with `npx supabase db push` in `backend`.
+
+In the Supabase **SQL Editor**, create the replication user. Replace the password with a strong one, and do not save this statement in Git.
+
+```sql
+create role powersync_role with replication bypassrls login password 'REPLACE_WITH_STRONG_PASSWORD';
+grant select on public.menu_items to powersync_role;
+```
+
+### 10.3 Anonymous sign-ins
+
+In the Supabase dashboard, open **Authentication**, then the sign-in settings, and enable **Anonymous sign-ins**. The apps use this to get a token without a login screen.
+
+> **Warning:** Anonymous users have the `authenticated` role. Any policy for `authenticated` also applies to them. Consider enabling CAPTCHA protection before going live.
+
+### 10.4 PowerSync instance
+
+1. Create an account and an instance in the [PowerSync dashboard](https://dashboard.powersync.com).
+2. **Database Connection**: paste the Supabase **Direct connection** string, set the username to `powersync_role`, enter its password, then test and save.
+3. **Client Auth**: select **Use Supabase Auth**, then save and deploy.
+4. **Sync Streams**: paste `backend/powersync/sync-config.yaml`, then validate and deploy.
+5. Copy the instance URL.
+
+Add the URL to both environment files, then restart both dev servers:
+
+```
+# frontend/.env.local
+VITE_POWERSYNC_URL=your-instance-url
+
+# mobile/.env.local
+EXPO_PUBLIC_POWERSYNC_URL=your-instance-url
+```
+
+### 10.5 Run the mobile app
+
+**Expo Go** works for trying the screens. In `mobile`, run:
+
+```powershell
+npx expo start --go
+```
+
+In Expo Go the app reads Supabase directly and needs a connection; there is no offline database. Expo Go must support the project's Expo SDK (58), and on iOS you must sign in to the same Expo account in Expo Go and with `npx expo login`.
+
+For real offline storage, PowerSync needs native code, so build a development app. For Android on Windows, install Android Studio, then connect a phone with USB debugging or start an emulator. In `mobile`:
+
+```powershell
+npx expo run:android
+```
+
+Later runs only need `npx expo start`.
+
+#### iPhone (from Windows)
+
+Windows cannot build iOS apps, so EAS builds it in the cloud. You need an [Expo account](https://expo.dev/signup), a paid [Apple Developer Program](https://developer.apple.com/programs/) membership, and the iPhone. The build profile is in `mobile/eas.json`, and the bundle identifier `com.boycoldcafe.app` is in `mobile/app.json`.
+
+Run these in `mobile`, one at a time, and answer the prompts:
+
+```powershell
+npx eas-cli@latest login
+```
+
+```powershell
+npx eas-cli@latest init
+```
+
+Register the iPhone (open the link it shows on the phone and install the profile):
+
+```powershell
+npx eas-cli@latest device:create
+```
+
+```powershell
+npx eas-cli@latest build --profile development --platform ios
+```
+
+When the build finishes, open its link or QR code on the iPhone and install it. On the iPhone, turn on **Settings > Privacy & Security > Developer Mode**. Then start the dev server and open the BoyColdCafe app:
+
+```powershell
+npx expo start
+```
+
+Rebuild only after adding or updating a native package, or changing `app.json`.
+
+### 10.6 Test offline
+
+- Web: run `npm run build`, then `npm run preview` in `frontend`. Load the page, go offline, and reload. The dev server does not cache the app for offline use.
+- Add a row in Supabase while the device is offline. It appears after reconnecting.
+
+### 10.7 Adding tables
+
+For each new table: enable row level security and add policies, add it to the publication (`alter publication powersync add table ...`), grant `select` to `powersync_role`, then add it to the sync config and to the schema in both `lib/powersync.js` files.
+
+Tables that devices write to need a `uuid` primary key. `menu_items` uses a numeric ID and has no write policy, so treat it as read-only on devices.
+
 ## References
 
+- [PowerSync with Supabase](https://docs.powersync.com/integrations/supabase/guide)
+- [Expo: create a project](https://docs.expo.dev/more/create-expo/)
+- [Supabase Expo quickstart](https://supabase.com/docs/guides/getting-started/quickstarts/expo-react-native)
 - [Vite guide](https://vite.dev/guide/)
 - [Tailwind CSS with Vite](https://tailwindcss.com/docs/installation/using-vite)
 - [Supabase React quickstart](https://supabase.com/docs/guides/getting-started/quickstarts/reactjs)

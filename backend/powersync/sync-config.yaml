@@ -1,0 +1,9 @@
+# Paste into the PowerSync dashboard (Sync Streams), then Validate and Deploy.
+config:
+  edition: 3
+
+streams:
+  menu_items:
+    auto_subscribe: true
+    # PowerSync requires a text id.
+    query: SELECT CAST(id AS TEXT) AS id, name, price FROM menu_items
