@@ -388,6 +388,22 @@ For each new table: enable row level security and add policies, add it to the pu
 
 Tables that devices write to need a `uuid` primary key. `menu_items` uses a numeric ID and has no write policy, so treat it as read-only on devices.
 
+## 11. Automatic commit messages
+
+The hook in `.githooks/prepare-commit-msg` writes a message from the staged files. Enable it once after each clone, from the repository root:
+
+```powershell
+git config core.hooksPath .githooks
+```
+
+Then commit without writing a message:
+
+```powershell
+git commit --no-edit
+```
+
+Plain `git commit` opens the editor with the message filled in, so you can change it. `git commit -m "..."` keeps your own message. The hook runs locally and sends nothing anywhere.
+
 ## References
 
 - [PowerSync with Supabase](https://docs.powersync.com/integrations/supabase/guide)

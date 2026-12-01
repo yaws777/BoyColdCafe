@@ -1,0 +1,53 @@
+#!/bin/sh
+# Writes a commit message from the staged files when you did not give one.
+# Enable once per clone: git config core.hooksPath .githooks
+
+msg_file=$1
+source=$2
+
+# Leave messages from -m, -F, merges, squashes and amends alone.
+case "$source" in
+  ''|template) ;;
+  *) exit 0 ;;
+esac
+
+# Keep any message already in the file (ignoring comments and the -v diff).
+if sed '/>8/q' "$msg_file" | grep -qv -e '^#' -e '^[[:space:]]*$'; then
+  exit 0
+fi
+
+changes=$(git -c core.quotepath=false diff --cached --name-status --no-renames)
+[ -z "$changes" ] && exit 0
+
+count=$(printf '%s\n' "$changes" | wc -l | tr -d ' ')
+
+# "Add" or "Remove" when every file has that status, otherwise "Update".
+case $(printf '%s\n' "$changes" | cut -f1 | sort -u | tr -d '\n') in
+  A) verb=Add ;;
+  D) verb=Remove ;;
+  *) verb=Update ;;
+esac
+
+if [ "$count" -eq 1 ]; then
+  subject="$verb $(printf '%s\n' "$changes" | cut -f2)"
+else
+  # Top-level folders touched, for example "backend, frontend".
+  areas=$(printf '%s\n' "$changes" | cut -f2 |
+    awk -F/ '{ print (NF > 1 ? $1 : "root files") }' |
+    sort -u | paste -s -d , - | sed 's/,/, /g')
+  subject="$verb $areas ($count files)"
+fi
+
+body=$(printf '%s\n' "$changes" | head -n 20 |
+  awk -F'\t' '{
+    action = ($1 == "A" ? "add" : $1 == "D" ? "remove" : "update")
+    print "- " action " " $2
+  }')
+[ "$count" -gt 20 ] && body="$body
+- and $((count - 20)) more files"
+
+tmp="$msg_file.tmp"
+{
+  printf '%s\n\n%s\n' "$subject" "$body"
+  cat "$msg_file"
+} > "$tmp" && mv "$tmp" "$msg_file"
